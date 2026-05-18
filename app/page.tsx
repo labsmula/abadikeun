@@ -18,6 +18,7 @@ const scriptContent = String.raw`
     pop: { name: 'Pop', css: 'contrast(1.2) saturate(1.7) brightness(1.03)' }
   };
   const STICKERS = ['⭐','🔥','❤️','😎','🎉','✨','💥','💫','🌈','🦋','👑','🎯'];
+  let DYNAMIC_STICKERS = [];
   const FONTS = [
     { id: 'sans', label: 'Soft Sans', value: '"Nunito", "Avenir Next", "Trebuchet MS", sans-serif' },
     { id: 'serif', label: 'Sweet Serif', value: '"DM Serif Display", Georgia, serif' },
@@ -256,6 +257,8 @@ const scriptContent = String.raw`
     lightOn: false,
     mirrorOn: true,
     dragging: null,
+    resizing: null,
+    rotating: null,
     dragPointerId: null,
     dragOrigin: { x: 0, y: 0 },
     dragPreviewRect: null,
@@ -291,6 +294,15 @@ const scriptContent = String.raw`
         if (idx >= 0) state.templates[idx] = tpl;
         else state.templates.push(tpl);
       });
+    } catch {}
+  }
+
+  async function loadDynamicStickers() {
+    try {
+      const res = await fetch('/api/stickers?limit=20', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      DYNAMIC_STICKERS = Array.isArray(data?.stickers) ? data.stickers : [];
     } catch {}
   }
 
@@ -729,6 +741,15 @@ const scriptContent = String.raw`
     ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
   }
 
+  function drawImageContain(ctx, img, dx, dy, dw, dh) {
+    const scale = Math.min(dw / img.width, dh / img.height);
+    const sw = img.width * scale;
+    const sh = img.height * scale;
+    const offsetX = (dw - sw) / 2;
+    const offsetY = (dh - sh) / 2;
+    ctx.drawImage(img, 0, 0, img.width, img.height, dx + offsetX, dy + offsetY, sw, sh);
+  }
+
   function queueDrawStrip() {
     if (state.drawQueued) return;
     state.drawQueued = true;
@@ -771,94 +792,120 @@ const scriptContent = String.raw`
       ctx.beginPath();
       ctx.rect(stripX, stripY, stripWidth, stripHeight);
       ctx.clip();
-      if (tpl.decor === 'sparkle') {
-        for (let i = 0; i < 60; i++) {
-          ctx.fillStyle = i % 2 ? 'rgba(255,255,255,.15)' : 'rgba(110,210,255,.22)';
-          ctx.beginPath();
-          ctx.arc(stripX + 20 + (i * 37) % (stripWidth - 40), stripY + 20 + (i * 53) % (stripHeight - 40), 2 + (i % 3), 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      if (tpl.decor === 'hearts') {
-        for (let i = 0; i < 28; i++) {
-          ctx.fillStyle = i % 2 ? 'rgba(255,92,138,.16)' : 'rgba(138,125,255,.16)';
-          ctx.fillRect(stripX + 16 + (i * 41) % (stripWidth - 32), stripY + 16 + (i * 67) % (stripHeight - 32), 8, 8);
-        }
-      }
-      if (tpl.decor === 'safari') {
-        for (let i = 0; i < 18; i++) {
-          ctx.fillStyle = i % 2 ? 'rgba(46,32,18,.08)' : 'rgba(240,139,47,.12)';
-          ctx.beginPath();
-          ctx.ellipse(stripX + 30 + (i * 29) % (stripWidth - 60), stripY + 30 + (i * 79) % (stripHeight - 60), 18, 8, (i % 5) * 0.4, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      if (tpl.decor === 'space') {
-        for (let i = 0; i < 90; i++) {
-          ctx.fillStyle = i % 5 === 0 ? 'rgba(92,225,255,.7)' : 'rgba(255,255,255,.55)';
-          ctx.fillRect(stripX + 16 + (i * 23) % (stripWidth - 32), stripY + 16 + (i * 43) % (stripHeight - 32), 2 + (i % 3), 2 + (i % 3));
-        }
-      }
-      if (tpl.decor === 'ocean') {
-        for (let i = 0; i < 10; i++) {
-          ctx.strokeStyle = i % 2 ? 'rgba(15,158,214,.18)' : 'rgba(8,48,74,.12)';
-          ctx.lineWidth = 5;
-          ctx.beginPath();
-          const y = stripY + 40 + i * 100;
-          ctx.moveTo(stripX + 20, y);
-          for (let x = stripX + 20; x < stripX + stripWidth - 20; x += 34) {
-            ctx.quadraticCurveTo(x + 17, y - 8, x + 34, y);
+
+      // Render custom template image if available
+      if (tpl.templateImageUrl) {
+        try {
+          const bgImg = await loadImage(tpl.templateImageUrl, state.templateImageCache);
+          if (bgImg) {
+            // Use crop settings if available from canvasMeta
+            const crop = tpl.canvasMeta?.bg?.crop;
+            if (crop) {
+              // Apply crop: draw only the cropped portion
+              const srcX = crop.x * bgImg.width;
+              const srcY = crop.y * bgImg.height;
+              const srcW = crop.w * bgImg.width;
+              const srcH = crop.h * bgImg.height;
+              ctx.drawImage(bgImg, srcX, srcY, srcW, srcH, stripX, stripY, stripWidth, stripHeight);
+            } else {
+              // No crop: cover the entire strip area
+              drawImageCover(ctx, bgImg, stripX, stripY, stripWidth, stripHeight);
+            }
           }
+        } catch (err) {
+          console.warn('Failed to load template image:', err);
+        }
+      } else {
+        // Render built-in decorations
+        if (tpl.decor === 'sparkle') {
+          for (let i = 0; i < 60; i++) {
+            ctx.fillStyle = i % 2 ? 'rgba(255,255,255,.15)' : 'rgba(110,210,255,.22)';
+            ctx.beginPath();
+            ctx.arc(stripX + 20 + (i * 37) % (stripWidth - 40), stripY + 20 + (i * 53) % (stripHeight - 40), 2 + (i % 3), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        if (tpl.decor === 'hearts') {
+          for (let i = 0; i < 28; i++) {
+            ctx.fillStyle = i % 2 ? 'rgba(255,92,138,.16)' : 'rgba(138,125,255,.16)';
+            ctx.fillRect(stripX + 16 + (i * 41) % (stripWidth - 32), stripY + 16 + (i * 67) % (stripHeight - 32), 8, 8);
+          }
+        }
+        if (tpl.decor === 'safari') {
+          for (let i = 0; i < 18; i++) {
+            ctx.fillStyle = i % 2 ? 'rgba(46,32,18,.08)' : 'rgba(240,139,47,.12)';
+            ctx.beginPath();
+            ctx.ellipse(stripX + 30 + (i * 29) % (stripWidth - 60), stripY + 30 + (i * 79) % (stripHeight - 60), 18, 8, (i % 5) * 0.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        if (tpl.decor === 'space') {
+          for (let i = 0; i < 90; i++) {
+            ctx.fillStyle = i % 5 === 0 ? 'rgba(92,225,255,.7)' : 'rgba(255,255,255,.55)';
+            ctx.fillRect(stripX + 16 + (i * 23) % (stripWidth - 32), stripY + 16 + (i * 43) % (stripHeight - 32), 2 + (i % 3), 2 + (i % 3));
+          }
+        }
+        if (tpl.decor === 'ocean') {
+          for (let i = 0; i < 10; i++) {
+            ctx.strokeStyle = i % 2 ? 'rgba(15,158,214,.18)' : 'rgba(8,48,74,.12)';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            const y = stripY + 40 + i * 100;
+            ctx.moveTo(stripX + 20, y);
+            for (let x = stripX + 20; x < stripX + stripWidth - 20; x += 34) {
+              ctx.quadraticCurveTo(x + 17, y - 8, x + 34, y);
+            }
+            ctx.stroke();
+          }
+        }
+        if (tpl.decor === 'pastel') {
+          for (let i = 0; i < 20; i++) {
+            ctx.fillStyle = i % 2 ? 'rgba(255,214,239,.28)' : 'rgba(255,230,130,.22)';
+            ctx.beginPath();
+            ctx.arc(stripX + 20 + (i * 31) % (stripWidth - 40), stripY + 20 + (i * 61) % (stripHeight - 40), 5 + (i % 4), 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.strokeStyle = 'rgba(255,255,255,.6)';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(stripX + 30, stripY + stripHeight - 110);
+          ctx.bezierCurveTo(stripX + 80, stripY + stripHeight - 150, stripX + 120, stripY + stripHeight - 70, stripX + 180, stripY + stripHeight - 95);
           ctx.stroke();
         }
-      }
-      if (tpl.decor === 'pastel') {
-        for (let i = 0; i < 20; i++) {
-          ctx.fillStyle = i % 2 ? 'rgba(255,214,239,.28)' : 'rgba(255,230,130,.22)';
-          ctx.beginPath();
-          ctx.arc(stripX + 20 + (i * 31) % (stripWidth - 40), stripY + 20 + (i * 61) % (stripHeight - 40), 5 + (i % 4), 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.strokeStyle = 'rgba(255,255,255,.6)';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(stripX + 30, stripY + stripHeight - 110);
-        ctx.bezierCurveTo(stripX + 80, stripY + stripHeight - 150, stripX + 120, stripY + stripHeight - 70, stripX + 180, stripY + stripHeight - 95);
-        ctx.stroke();
-      }
-      if (tpl.decor === 'scrapbook') {
-        const stripeW = 28;
-        for (let x = 0; x < stripWidth; x += stripeW) {
-          ctx.fillStyle = (Math.floor(x / stripeW) % 2 === 0) ? '#f4dde8' : '#fff3f8';
-          ctx.fillRect(stripX + x, stripY, stripeW, stripHeight);
-        }
-        const drawBow = (x, y, s = 1) => {
-          ctx.save();
-          ctx.translate(x, y);
-          ctx.scale(s, s);
+        if (tpl.decor === 'scrapbook') {
+          const stripeW = 28;
+          for (let x = 0; x < stripWidth; x += stripeW) {
+            ctx.fillStyle = (Math.floor(x / stripeW) % 2 === 0) ? '#f4dde8' : '#fff3f8';
+            ctx.fillRect(stripX + x, stripY, stripeW, stripHeight);
+          }
+          const drawBow = (x, y, s = 1) => {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(s, s);
+            ctx.fillStyle = '#8a8fa6';
+            ctx.beginPath();
+            ctx.ellipse(-16, 0, 16, 10, -0.25, 0, Math.PI * 2);
+            ctx.ellipse(16, 0, 16, 10, 0.25, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillRect(-4, -8, 8, 16);
+            ctx.restore();
+          };
+          drawBow(stripX + 42, stripY + 46, 1.1);
+          drawBow(stripX + 58, stripY + stripHeight - 56, 1.35);
           ctx.fillStyle = '#8a8fa6';
+          ctx.font = '700 28px Arial';
+          ctx.fillText('★', stripX + stripWidth - 46, stripY + 120);
+          ctx.fillText('✿', stripX + 42, stripY + stripHeight * 0.47);
+          ctx.fillText('♡', stripX + stripWidth - 54, stripY + stripHeight * 0.57);
+          ctx.fillText('🦋', stripX + 38, stripY + stripHeight * 0.74);
+          ctx.strokeStyle = '#8a8fa6';
+          ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.ellipse(-16, 0, 16, 10, -0.25, 0, Math.PI * 2);
-          ctx.ellipse(16, 0, 16, 10, 0.25, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillRect(-4, -8, 8, 16);
-          ctx.restore();
-        };
-        drawBow(stripX + 42, stripY + 46, 1.1);
-        drawBow(stripX + 58, stripY + stripHeight - 56, 1.35);
-        ctx.fillStyle = '#8a8fa6';
-        ctx.font = '700 28px Arial';
-        ctx.fillText('★', stripX + stripWidth - 46, stripY + 120);
-        ctx.fillText('✿', stripX + 42, stripY + stripHeight * 0.47);
-        ctx.fillText('♡', stripX + stripWidth - 54, stripY + stripHeight * 0.57);
-        ctx.fillText('🦋', stripX + 38, stripY + stripHeight * 0.74);
-        ctx.strokeStyle = '#8a8fa6';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(stripX + stripWidth - 42, stripY + stripHeight * 0.75, 9, 0, Math.PI * 2);
-        ctx.moveTo(stripX + stripWidth - 35, stripY + stripHeight * 0.78);
-        ctx.arc(stripX + stripWidth - 34, stripY + stripHeight * 0.79, 7, 0, Math.PI * 2);
-        ctx.stroke();
+          ctx.arc(stripX + stripWidth - 42, stripY + stripHeight * 0.75, 9, 0, Math.PI * 2);
+          ctx.moveTo(stripX + stripWidth - 35, stripY + stripHeight * 0.78);
+          ctx.arc(stripX + stripWidth - 34, stripY + stripHeight * 0.79, 7, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
       ctx.restore();
       ctx.strokeStyle = tpl.border;
@@ -871,23 +918,48 @@ const scriptContent = String.raw`
         const y = stripY + slot.y * stripHeight;
         const w = slot.w * stripWidth;
         const h = slot.h * stripHeight;
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(x - 6, y - 6, w + 12, h + 12);
-        ctx.strokeStyle = tpl.border;
-        ctx.lineWidth = tpl.slotStyle === 'bevel' ? 5 : 4;
-        ctx.strokeRect(x - 6, y - 6, w + 12, h + 12);
+        
+        // Only draw white background and border for non-custom templates
+        const isCustomTemplate = tpl.source === 'image-map';
+        if (!isCustomTemplate) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x - 6, y - 6, w + 12, h + 12);
+          ctx.strokeStyle = tpl.border;
+          ctx.lineWidth = tpl.slotStyle === 'bevel' ? 5 : 4;
+          ctx.strokeRect(x - 6, y - 6, w + 12, h + 12);
+        }
+        
         const src = shots[i];
         if (src) {
           try {
             const img = await loadImage(src, state.photoImageCache);
             ctx.save();
+            
+            // Create clipping region for the slot
+            ctx.beginPath();
+            ctx.rect(x, y, w, h);
+            ctx.clip();
+            
             const filter = FILTERS[state.filter].css;
             if (filter !== 'none') ctx.filter = filter;
-            drawImageCover(ctx, img, x, y, w, h);
+            
+            // For custom templates, use cover to fill the slot completely
+            if (isCustomTemplate) {
+              if (slot.rotation) {
+                ctx.translate(x + w / 2, y + h / 2);
+                ctx.rotate((slot.rotation * Math.PI) / 180);
+                drawImageCover(ctx, img, -w / 2, -h / 2, w, h);
+              } else {
+                drawImageCover(ctx, img, x, y, w, h);
+              }
+            } else {
+              // Built-in templates also use cover
+              drawImageCover(ctx, img, x, y, w, h);
+            }
             ctx.restore();
           } catch (err) {}
         } else {
-          ctx.fillStyle = 'rgba(255,255,255,.25)';
+          ctx.fillStyle = isCustomTemplate ? 'rgba(0,0,0,.1)' : 'rgba(255,255,255,.25)';
           ctx.fillRect(x, y, w, h);
         }
       }
@@ -908,19 +980,79 @@ const scriptContent = String.raw`
         ctx.fillText(block.text, bx, by);
         ctx.restore();
       });
+      
+      // Render template stickers (from template definition)
+      if (tpl.stickers && Array.isArray(tpl.stickers)) {
+        console.log('Rendering template stickers:', tpl.stickers.length);
+        for (const sticker of tpl.stickers) {
+          const sx = stripX + sticker.x * stripWidth;
+          const sy = stripY + sticker.y * stripHeight;
+          
+          // Fix: Template builder uses percentage of container width
+          // But the actual visual size is much smaller due to max-height constraint
+          // Use calibrated multiplier to match template builder visual size
+          const size = sticker.size * stripWidth * 0.5; // Calibrated multiplier for visual match
+          
+          console.log('Sticker:', { sx, sy, size, originalSize: sticker.size, emoji: sticker.emoji, url: sticker.url });
+          
+          ctx.save();
+          ctx.translate(sx, sy);
+          if (sticker.rotation) {
+            ctx.rotate((sticker.rotation * Math.PI) / 180);
+          }
+          
+          if (sticker.emoji) {
+            // Render emoji sticker
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.font = Math.floor(size) + 'px Arial';
+            ctx.fillText(sticker.emoji, 0, 0);
+          } else if (sticker.url) {
+            // Render GIF sticker
+            try {
+              const img = await loadImage(sticker.url, state.templateImageCache);
+              if (img) {
+                ctx.drawImage(img, -size/2, -size/2, size, size);
+              }
+            } catch (err) {
+              console.warn('Failed to load template sticker:', err);
+            }
+          }
+          
+          ctx.restore();
+        }
+      } else {
+        console.log('No template stickers found for template:', tpl.id);
+      }
     }
 
     if (!inEditor) {
-      state.stickers.forEach((sticker) => {
+      for (const sticker of state.stickers) {
         const sx = sticker.x * W;
         const sy = sticker.y * H;
         ctx.save();
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.font = Math.floor(sticker.size * H) + 'px Arial';
-        ctx.fillText(sticker.emoji, sx, sy);
+        
+        if (sticker.gifUrl) {
+          // Render GIF sticker as image
+          try {
+            const gifImg = await loadImage(sticker.gifUrl, state.templateImageCache);
+            if (gifImg) {
+              const size = sticker.size * H;
+              ctx.drawImage(gifImg, sx - size / 2, sy - size / 2, size, size);
+            }
+          } catch (err) {
+            console.warn('Failed to load GIF sticker:', err);
+          }
+        } else if (sticker.emoji) {
+          // Render emoji sticker
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.font = Math.floor(sticker.size * H) + 'px Arial';
+          ctx.fillText(sticker.emoji, sx, sy);
+        }
+        
         ctx.restore();
-      });
+      }
     }
 
     state.finalImage = canvas.toDataURL('image/png', 1);
@@ -945,8 +1077,22 @@ const scriptContent = String.raw`
       btn.className = 'template-card';
       btn.setAttribute('data-template-id', tpl.id);
       if (tpl.id === state.templateId) btn.classList.add('is-active');
-      btn.innerHTML = '<div class="template-card__swatch" style="background:' + tpl.bg + ';color:' + tpl.text + '"><span>' + tpl.name.slice(0, 2).toUpperCase() + '</span></div>'
-        + '<div class="template-card__meta"><strong>' + tpl.name + '</strong><span>' + tpl.layout + ' strip</span></div>';
+      
+      const isCustom = tpl.source === 'image-map';
+      const badge = isCustom ? '<div style="position:absolute;top:4px;right:4px;background:#6c63ff;color:#fff;padding:2px 6px;font-size:10px;font-weight:800;border-radius:4px;box-shadow:2px 2px 0 rgba(0,0,0,.2);">CUSTOM</div>' : '';
+      
+      // Show template image if available
+      if (tpl.templateImageUrl) {
+        btn.innerHTML = '<div style="width:100%;height:80px;overflow:hidden;border-radius:8px;margin-bottom:4px;border:2px solid #8f73c7;"><img src="' + tpl.templateImageUrl + '" alt="' + tpl.name + '" style="width:100%;height:100%;object-fit:cover;"></div>'
+          + '<div class="template-card__meta"><strong>' + tpl.name + '</strong><span>' + (isCustom ? 'custom' : tpl.layout + ' strip') + '</span></div>'
+          + badge;
+      } else {
+        // Fallback to initial
+        btn.innerHTML = '<div class="template-card__swatch" style="background:' + tpl.bg + ';color:' + tpl.text + '"><span>' + tpl.name.slice(0, 2).toUpperCase() + '</span></div>'
+          + '<div class="template-card__meta"><strong>' + tpl.name + '</strong><span>' + (isCustom ? 'custom' : tpl.layout + ' strip') + '</span></div>'
+          + badge;
+      }
+      
       wrap.appendChild(btn);
     });
   }
@@ -1009,16 +1155,79 @@ const scriptContent = String.raw`
       overlay.appendChild(item);
     });
     state.stickers.forEach((sticker) => {
-      const item = document.createElement('button');
-      item.type = 'button';
+      const isSelected = state.selectedLayerId === sticker.id;
+      const sizeInPx = Math.max(40, sticker.size * H);
+      
+      const item = document.createElement('div');
       item.className = 'overlay-layer overlay-layer--sticker';
       item.setAttribute('data-layer-type', 'sticker');
       item.setAttribute('data-layer-id', sticker.id);
+      item.style.position = 'absolute';
       item.style.left = (sticker.x * W) + 'px';
       item.style.top = (sticker.y * H) + 'px';
-      item.style.fontSize = Math.max(24, sticker.size * H) + 'px';
-      item.textContent = sticker.emoji;
-      if (state.selectedLayerId === sticker.id) item.classList.add('is-active');
+      item.style.width = sizeInPx + 'px';
+      item.style.height = sizeInPx + 'px';
+      item.style.transform = 'translate(-50%, -50%) rotate(' + (sticker.rotation || 0) + 'deg)';
+      item.style.transformOrigin = 'center';
+      item.style.border = isSelected ? '3px solid #ffe44d' : '3px dashed transparent';
+      item.style.cursor = 'move';
+      item.style.display = 'flex';
+      item.style.alignItems = 'center';
+      item.style.justifyContent = 'center';
+      
+      // Sticker content
+      const content = document.createElement('div');
+      content.style.width = '100%';
+      content.style.height = '100%';
+      content.style.display = 'flex';
+      content.style.alignItems = 'center';
+      content.style.justifyContent = 'center';
+      content.style.pointerEvents = 'none';
+      
+      if (sticker.gifUrl) {
+        // GIF sticker
+        const img = document.createElement('img');
+        img.src = sticker.gifUrl;
+        img.style.width = '100%';
+        img.style.height = '100%';
+        img.style.objectFit = 'contain';
+        content.appendChild(img);
+      } else {
+        // Emoji sticker
+        content.style.fontSize = (sizeInPx * 0.8) + 'px';
+        content.style.lineHeight = '1';
+        content.textContent = sticker.emoji;
+      }
+      
+      item.appendChild(content);
+      
+      // Control handles (only when selected)
+      if (isSelected) {
+        // Move handle (center, yellow)
+        const moveHandle = document.createElement('div');
+        moveHandle.className = 'sticker-handle sticker-handle-move';
+        moveHandle.innerHTML = '✋';
+        moveHandle.style.cssText = 'position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 32px; height: 32px; background: #ffe44d; border: 3px solid #111; border-radius: 50%; display: grid; place-items: center; cursor: move; box-shadow: 3px 3px 0 #111; z-index: 10; font-size: 16px;';
+        moveHandle.setAttribute('data-handle-type', 'move');
+        item.appendChild(moveHandle);
+        
+        // Resize handle (right, cyan)
+        const resizeHandle = document.createElement('div');
+        resizeHandle.className = 'sticker-handle sticker-handle-resize';
+        resizeHandle.innerHTML = '⇔';
+        resizeHandle.style.cssText = 'position: absolute; right: -10px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; background: #79efe3; border: 3px solid #111; border-radius: 50%; cursor: ew-resize; box-shadow: 3px 3px 0 #111; z-index: 10; display: grid; place-items: center; font-size: 16px;';
+        resizeHandle.setAttribute('data-handle-type', 'resize');
+        item.appendChild(resizeHandle);
+        
+        // Rotate handle (top-right, pink)
+        const rotateHandle = document.createElement('div');
+        rotateHandle.className = 'sticker-handle sticker-handle-rotate';
+        rotateHandle.innerHTML = '🔄';
+        rotateHandle.style.cssText = 'position: absolute; right: -10px; top: -10px; width: 28px; height: 28px; background: #ff78b8; border: 3px solid #111; border-radius: 50%; cursor: grab; box-shadow: 3px 3px 0 #111; z-index: 10; display: grid; place-items: center;';
+        rotateHandle.setAttribute('data-handle-type', 'rotate');
+        item.appendChild(rotateHandle);
+      }
+      
       overlay.appendChild(item);
     });
   }
@@ -1057,7 +1266,15 @@ const scriptContent = String.raw`
 
   function addSticker(emoji) {
     const id = 'sticker-' + Date.now();
-    state.stickers.push({ id, emoji, x: 0.5, y: 0.5, size: 0.05 });
+    state.stickers.push({ id, emoji, x: 0.5, y: 0.5, size: 0.15, rotation: 0 });
+    state.selectedLayerId = id;
+    renderEditor();
+    drawStrip();
+  }
+
+  function addStickerGif(url) {
+    const id = 'sticker-' + Date.now();
+    state.stickers.push({ id, gifUrl: url, x: 0.5, y: 0.5, size: 0.15, rotation: 0 });
     state.selectedLayerId = id;
     renderEditor();
     drawStrip();
@@ -1149,22 +1366,104 @@ const scriptContent = String.raw`
 
   function endLayerDrag() {
     state.dragging = null;
+    state.resizing = null;
+    state.rotating = null;
     state.dragPointerId = null;
     state.dragPreviewRect = null;
     drawStrip();
   }
 
+  function resizeSticker(stickerId, deltaX) {
+    const sticker = state.stickers.find(s => s.id === stickerId);
+    if (!sticker) return;
+    const newSize = Math.max(0.05, Math.min(0.3, sticker.size + deltaX * 0.0005));
+    sticker.size = newSize;
+    renderOverlay();
+  }
+
+  function rotateSticker(stickerId, deltaX) {
+    const sticker = state.stickers.find(s => s.id === stickerId);
+    if (!sticker) return;
+    sticker.rotation = ((sticker.rotation || 0) + deltaX * 0.5) % 360;
+    renderOverlay();
+  }
+
+  let stickerSearchQuery = '';
+  let stickerSearchTimeout = null;
+
+  async function searchStickers(query) {
+    stickerSearchQuery = query;
+    
+    if (stickerSearchTimeout) {
+      clearTimeout(stickerSearchTimeout);
+    }
+    
+    if (!query.trim()) {
+      await loadDynamicStickers();
+      renderStickerPalette();
+      return;
+    }
+    
+    stickerSearchTimeout = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/stickers?q=' + encodeURIComponent(query) + '&limit=30', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        DYNAMIC_STICKERS = Array.isArray(data?.stickers) ? data.stickers : [];
+        renderStickerPalette();
+      } catch (err) {
+        console.error('Search stickers error:', err);
+      }
+    }, 500);
+  }
+
   function renderStickerPalette() {
     const palette = $('sticker-palette');
     if (!palette) return;
-    palette.innerHTML = '';
-    STICKERS.forEach((emoji) => {
+    
+    // Add search input
+    palette.innerHTML = '<input type="text" id="sticker-search" placeholder="Search stickers..." style="width: 100%; padding: 12px; margin-bottom: 12px; border: 3px solid #8f73c7; border-radius: 12px; font-size: 14px; font-weight: 700; box-shadow: 3px 3px 0 #5d428f;" /><div id="sticker-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px;"></div>';
+    
+    const searchInput = $('sticker-search');
+    if (searchInput) {
+      searchInput.value = stickerSearchQuery;
+      searchInput.addEventListener('input', (e) => searchStickers(e.target.value));
+    }
+    
+    const grid = $('sticker-grid');
+    if (!grid) return;
+    
+    // Show dynamic stickers (GIF) if available
+    const stickersToShow = DYNAMIC_STICKERS.length > 0 ? DYNAMIC_STICKERS : STICKERS.map((emoji, i) => {
+      return { id: 'emoji-' + i, emoji: emoji, type: 'emoji' };
+    });
+    
+    // Empty state
+    if (stickersToShow.length === 0) {
+      grid.innerHTML = '<div style="grid-column: 1 / -1; padding: 32px; text-align: center;"><div style="font-size: 48px; margin-bottom: 8px;">🔍</div><p style="font-weight: bold; color: #6d55ad; margin-bottom: 4px;">' + (stickerSearchQuery ? 'No stickers found' : 'Loading stickers...') + '</p><p style="font-size: 12px; color: #8f73c7;">' + (stickerSearchQuery ? 'Try a different search term' : 'Please wait') + '</p></div>';
+      return;
+    }
+    
+    stickersToShow.forEach((sticker) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'sticker-btn';
-      btn.setAttribute('data-add-sticker', emoji);
-      btn.textContent = emoji;
-      palette.appendChild(btn);
+      
+      if (sticker.type === 'gif' && sticker.url) {
+        btn.setAttribute('data-add-sticker-gif', sticker.url);
+        const img = document.createElement('img');
+        img.src = sticker.url;
+        img.alt = 'sticker';
+        img.style.width = '100%';
+        img.style.height = '100%';
+        img.style.objectFit = 'contain';
+        btn.appendChild(img);
+      } else {
+        btn.setAttribute('data-add-sticker', sticker.emoji || sticker.id);
+        btn.textContent = sticker.emoji || sticker.id;
+      }
+      
+      grid.appendChild(btn);
     });
   }
 
@@ -1306,6 +1605,8 @@ const scriptContent = String.raw`
     if (tplBtn) return applyTemplate(tplBtn.getAttribute('data-template-id'));
     const addStickerBtn = e.target.closest('[data-add-sticker]');
     if (addStickerBtn) return addSticker(addStickerBtn.getAttribute('data-add-sticker'));
+    const addStickerGifBtn = e.target.closest('[data-add-sticker-gif]');
+    if (addStickerGifBtn) return addStickerGif(addStickerGifBtn.getAttribute('data-add-sticker-gif'));
     const selectLayerBtn = e.target.closest('[data-select-layer]');
     if (selectLayerBtn) return setLayerSelection(selectLayerBtn.getAttribute('data-select-layer'));
     const editorTabBtn = e.target.closest('[data-editor-tab]');
@@ -1351,17 +1652,69 @@ const scriptContent = String.raw`
   });
 
   document.addEventListener('pointerdown', (e) => {
+    // Check for sticker handle first
+    const handle = e.target.closest('.sticker-handle');
+    if (handle && state.step === 'editor') {
+      e.preventDefault();
+      const handleType = handle.getAttribute('data-handle-type');
+      const layerItem = handle.closest('[data-layer-id]');
+      const stickerId = layerItem.getAttribute('data-layer-id');
+      
+      if (handleType === 'resize') {
+        // Start resize drag
+        state.resizing = { stickerId, startX: e.clientX };
+        state.dragPointerId = e.pointerId;
+        return;
+      } else if (handleType === 'rotate') {
+        // Start rotate drag
+        state.rotating = { stickerId, startX: e.clientX };
+        state.dragPointerId = e.pointerId;
+        return;
+      }
+    }
+    
+    // Regular layer drag
     const item = e.target.closest('[data-layer-id]');
     if (!item || state.step !== 'editor') return;
     e.preventDefault();
     startLayerDrag(item, e.pointerId, e.clientX, e.clientY);
   });
+  
   document.addEventListener('pointermove', (e) => {
     if (state.dragPointerId !== null && e.pointerId !== state.dragPointerId) return;
+    
+    // Handle resize
+    if (state.resizing) {
+      const deltaX = e.clientX - state.resizing.startX;
+      resizeSticker(state.resizing.stickerId, deltaX);
+      state.resizing.startX = e.clientX;
+      return;
+    }
+    
+    // Handle rotate
+    if (state.rotating) {
+      const deltaX = e.clientX - state.rotating.startX;
+      rotateSticker(state.rotating.stickerId, deltaX);
+      state.rotating.startX = e.clientX;
+      return;
+    }
+    
+    // Regular move
     moveLayer(e.clientX, e.clientY);
   });
+  
   document.addEventListener('pointerup', (e) => {
     if (state.dragPointerId !== null && e.pointerId !== state.dragPointerId) return;
+    
+    // Clear resize/rotate state
+    if (state.resizing || state.rotating) {
+      state.resizing = null;
+      state.rotating = null;
+      state.dragPointerId = null;
+      drawStrip();
+      return;
+    }
+    
     endLayerDrag();
   });
   document.addEventListener('pointercancel', endLayerDrag);
@@ -1375,6 +1728,7 @@ const scriptContent = String.raw`
   setStep('welcome', 'init');
   setStatus('Ready. Fullscreen booth loaded.');
   loadDynamicTemplates().then(() => { renderEditor(); queueDrawStrip(); });
+  loadDynamicStickers().then(() => { renderStickerPalette(); });
   renderEditor();
 })();
 `;
@@ -1421,6 +1775,7 @@ export default function Page() {
             <button data-count="3" className="neo-btn neo-btn--pink is-active">3 Photos · Rp25k</button>
             <button data-count="6" className="neo-btn neo-btn--cyan">6 Photos · Rp40k</button>
             <button data-action="start-session" className="neo-btn neo-btn--black">Start Session</button>
+            <a href="/templates" className="neo-btn neo-btn--white" style={{textAlign:'center',textDecoration:'none'}}>🎨 Manage Templates</a>
           </div>
         </section>
 

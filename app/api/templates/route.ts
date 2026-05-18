@@ -1,8 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { clamp01, loadTemplates, saveTemplates, type DynamicTemplate } from './_lib';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const { searchParams } = new URL(req.url);
+  const id = searchParams.get('id');
+  
   const items = await loadTemplates();
+  
+  // Get single template by ID
+  if (id) {
+    const template = items.find((t) => t.id === id);
+    if (!template) return NextResponse.json({ error: 'not found' }, { status: 404 });
+    return NextResponse.json({ template });
+  }
+  
+  // Get all templates
   return NextResponse.json({ templates: items });
 }
 
@@ -27,6 +39,15 @@ export async function POST(req: NextRequest) {
       textBlocks: Array.isArray(body?.textBlocks) ? body.textBlocks : [],
       decor: String(body?.decor || 'none'),
       templateImageUrl: body?.templateImageUrl ? String(body.templateImageUrl) : undefined,
+      stickers: Array.isArray(body?.stickers) ? body.stickers.map((s: any) => ({
+        id: String(s?.id || `sticker-${Date.now()}`),
+        url: s?.url ? String(s.url) : undefined,
+        emoji: s?.emoji ? String(s.emoji) : undefined,
+        x: clamp01(Number(s?.x ?? 0.5)),
+        y: clamp01(Number(s?.y ?? 0.5)),
+        size: Math.max(0.02, Math.min(0.3, Number(s?.size ?? 0.15))),
+        rotation: Number(s?.rotation ?? 0) % 360,
+      })) : undefined,
     };
 
     const items = await loadTemplates();
@@ -36,5 +57,25 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, template: item });
   } catch {
     return NextResponse.json({ error: 'invalid body' }, { status: 400 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get('id');
+    if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
+    
+    const items = await loadTemplates();
+    const filtered = items.filter((t) => t.id !== id);
+    
+    if (filtered.length === items.length) {
+      return NextResponse.json({ error: 'not found' }, { status: 404 });
+    }
+    
+    await saveTemplates(filtered);
+    return NextResponse.json({ ok: true });
+  } catch {
+    return NextResponse.json({ error: 'delete failed' }, { status: 500 });
   }
 }

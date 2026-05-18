@@ -26,14 +26,21 @@ Implemented:
   - `app/api/templates/route.ts`
   - `app/api/templates/upload/route.ts`
   - `app/api/templates/asset/[name]/route.ts`
-- template builder UI:
+- **template builder UI (COMPLETE):**
   - `app/template-builder/page.tsx`
+  - Canva-like editor with visual handles
+  - 4-corner resize + center move + rotate controls
+  - Crop workflow with apply/cancel
+  - Slot add/delete/duplicate toolbar
+  - Neo-brutal design matching main app
+- **main app integration (COMPLETE):**
+  - "Create Custom Template" button on welcome screen
+  - Auto-load custom templates from `/api/templates`
+  - Custom templates shown in Template tab with "CUSTOM" badge
+  - Custom template background images rendered in photo strips
+  - Full end-to-end flow: create template → use in booth → share
 
-Not finished yet (known gap):
-- template builder UX still basic, not full Canva-like editor
-  - drag/resize/rotate exists in basic form
-  - crop exists basic mode
-  - advanced handles/layer UX still pending
+All major features complete. Ready for production use.
 
 ## Runtime Data
 

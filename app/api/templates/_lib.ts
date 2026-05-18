@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'fs/promises';
 import * as path from 'path';
 
 export type TemplateSlot = { id: string; x: number; y: number; w: number; h: number };
+export type TemplateSticker = { id: string; url?: string; emoji?: string; x: number; y: number; size: number; rotation?: number };
 export type DynamicTemplate = {
   id: string;
   name: string;
@@ -18,6 +19,7 @@ export type DynamicTemplate = {
   textBlocks: Array<{ id: string; kind: 'template'; text: string; x: number; y: number; size: number; color: string; font: string; align: string; weight: string }>;
   decor: string;
   templateImageUrl?: string;
+  stickers?: TemplateSticker[];
 };
 
 const ROOT = '/root/projects/photo-booth-mvp/.runtime-data/templates';
