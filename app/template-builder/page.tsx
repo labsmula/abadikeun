@@ -1,8 +1,10 @@
 "use client";
 
+export const dynamic = "force-dynamic";
+
 import { useMemo, useRef, useState, useEffect } from "react";
 import { Plus, Trash2, Copy, Move, RotateCw, ArrowLeft, ArrowRight, Palette } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 
 type Slot = { id: string; x: number; y: number; w: number; h: number; rotation?: number };
 type Sticker = { id: string; url: string; emoji?: string; x: number; y: number; size: number; rotation?: number };
@@ -29,7 +31,6 @@ function mkSlots(count: number): Slot[] {
 
 export default function TemplateBuilderPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const stageRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   
@@ -57,9 +58,10 @@ export default function TemplateBuilderPage() {
 
   // Load template for editing
   useEffect(() => {
-    const editParam = searchParams?.get('edit');
-    const modeParam = searchParams?.get('mode');
-    
+    const params = new URLSearchParams(window.location.search);
+    const editParam = params.get('edit');
+    const modeParam = params.get('mode');
+
     if (editParam) {
       setEditId(editParam);
       loadTemplate(editParam);
@@ -70,10 +72,10 @@ export default function TemplateBuilderPage() {
       setMode('upload');
       setStep('upload');
     }
-    
+
     // Load available stickers
     loadStickers();
-  }, [searchParams]);
+  }, []);
 
   async function loadStickers() {
     try {
