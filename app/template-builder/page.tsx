@@ -993,7 +993,7 @@ export default function TemplateBuilderPage() {
         .hero-kicker { font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: .2em; color: #3e2a64; }
         .hero-title { margin-top: 8px; font-size: 34px; line-height: .9; font-weight: 900; text-transform: uppercase; max-width: 9ch; text-shadow: 2px 2px 0 #fff; color: #2f1f46; }
         .hero-copy { margin-top: 10px; font-size: 13px; font-weight: 700; max-width: 30ch; line-height: 1.45; color: #3e2a64; }
-        .camera-shell { position: relative; aspect-ratio: 420 / 1240; max-height: 70dvh; border: 3px solid #7a62b8; border-radius: 20px; overflow: hidden; background: #3c2d63; box-shadow: 5px 5px 0 #b89fe7; }
+        .camera-shell { position: relative; aspect-ratio: 420 / 1240; max-height: 70dvh; max-width: 448px; margin: 0 auto; border: 3px solid #7a62b8; border-radius: 20px; overflow: hidden; background: #3c2d63; box-shadow: 5px 5px 0 #b89fe7; }
         @keyframes float-badge-a { 0%,100% { transform: translateY(0) rotate(10deg); } 50% { transform: translateY(-6px) rotate(8deg); } }
         @keyframes float-badge-b { 0%,100% { transform: translateY(0) rotate(-9deg); } 50% { transform: translateY(-8px) rotate(-6deg); } }
         @media (max-width: 374px) {
